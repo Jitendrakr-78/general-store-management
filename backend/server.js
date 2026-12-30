@@ -62,7 +62,7 @@ function requireAdmin(req, res, next) {
 app.post('/api/auth/login', async (req, res) => {
   try {
     const { username, password } = req.body;
-    const [[user]] = await pool.query('SELECT * FROM users WHERE username = ?', [username]);
+    const [[user]] = await pool.query('SELECT * FROM user WHERE username = ?', [username]);
     if (!user) return res.status(401).json({ error: 'Invalid credentials' });
 
     const valid = await bcrypt.compare(password, user.password_hash);
