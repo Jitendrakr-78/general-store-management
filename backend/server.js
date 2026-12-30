@@ -17,15 +17,15 @@ app.use(express.json());
 // Serve frontend static files
 app.use(express.static(path.join(__dirname, '../frontend')));
 
-// Seed default Admin & Cashier accounts if users table is empty
+// Seed default Admin & Cashier accounts if user table is empty
 async function seedDefaultUsers() {
   try {
-    const [[{ cnt }]] = await pool.query('SELECT COUNT(*) AS cnt FROM users');
+    const [[{ cnt }]] = await pool.query('SELECT COUNT(*) AS cnt FROM user');
     if (cnt === 0) {
       const adminHash = await bcrypt.hash('admin123', 10);
       const cashierHash = await bcrypt.hash('cashier123', 10);
       await pool.query(
-        `INSERT INTO users (username, password_hash, full_name, role) VALUES
+        `INSERT INTO user (username, password_hash, full_name, role) VALUES
          ('admin', ?, 'Store Manager', 'admin'),
          ('cashier', ?, 'Front Counter Cashier', 'cashier')`,
         [adminHash, cashierHash]
