@@ -7,6 +7,26 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- LOGIN OVERLAY -->
+  <div id="login-screen" class="login-overlay">
+    <div class="login-box">
+      <h2>StorePro <span>POS</span></h2>
+      <p class="login-sub">Sign in to access your store dashboard</p>
+      <form id="login-form">
+        <label>Username</label>
+        <input type="text" id="login-username" placeholder="admin or cashier" required />
+        <label>Password</label>
+        <input type="password" id="login-password" placeholder="Enter password" required />
+        <button type="submit" class="btn primary full">Sign In</button>
+      </form>
+      <div class="demo-creds">
+        <strong>Demo Accounts:</strong><br />
+        Admin: <code>admin</code> / <code>admin123</code><br />
+        Cashier: <code>cashier</code> / <code>cashier123</code>
+      </div>
+    </div>
+  </div>
+
   <div class="app">
     <aside class="sidebar">
       <div class="brand">StorePro <span>POS</span></div>
@@ -26,7 +46,11 @@
     <main class="main">
       <header class="topbar">
         <h1 id="page-title">Dashboard</h1>
-        <div id="status-badge" class="badge">Connecting...</div>
+        <div class="topbar-right">
+          <div id="status-badge" class="badge">Connecting...</div>
+          <span id="user-badge" class="user-badge"></span>
+         	 <button id="btn-logout" class="btn danger" style="display:none;">Logout</button>
+        </div>
       </header>
 
       <div id="toast" class="toast hidden"></div>
@@ -191,7 +215,7 @@
         <div class="panel">
           <h3>Sales Invoices</h3>
           <table id="sales-table">
-            <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Payment</th><th>Discount</th><th>Total</th></tr></thead>
+            <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Payment</th><th>Discount</th><th>Total</th><th>Action</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -209,6 +233,38 @@
         </div>
       </section>
     </main>
+  </div>
+
+<!-- PRINTABLE RECEIPT MODAL -->
+  <div id="receipt-modal" class="modal hidden">
+    <div class="modal-content">
+      <div id="receipt-print-area" class="receipt">
+        <div class="receipt-header">
+          <h2>StorePro General Store</h2>
+          <p>Main Street • Ph: 9800000000</p>
+          <p><strong>Invoice:</strong> <span id="rec-invoice"></span></p>
+          <p><strong>Date:</strong> <span id="rec-date"></span></p>
+          <p><strong>Customer:</strong> <span id="rec-customer"></span></p>
+          <p><strong>Payment:</strong> <span id="rec-payment"></span></p>
+        </div>
+        <hr />
+        <table class="receipt-table">
+          <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead>
+          <tbody id="rec-items"></tbody>
+        </table>
+        <hr />
+        <div class="receipt-totals">
+          <div><span>Subtotal:</span><span id="rec-subtotal"></span></div>
+          <div><span>Discount:</span><span id="rec-discount"></span></div>
+          <div class="grand"><span>Total:</span><span id="rec-total"></span></div>
+        </div>
+        <p class="receipt-footer">Thank you for shopping with us!</p>
+      </div>
+      <div class="modal-actions no-print">
+        <button class="btn primary" onclick="window.print()">Print Receipt</button>
+        <button class="btn danger" onclick="closeReceiptModal()">Close</button>
+      </div>
+    </div>
   </div>
 
   <script src="app.js"></script>

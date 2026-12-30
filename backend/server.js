@@ -2,6 +2,11 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 require('dotenv').config();
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'dev_secret_change_me';
+
 
 const pool = require('./db');
 
@@ -11,6 +16,97 @@ app.use(express.json());
 
 // Serve frontend static files
 app.use(express.static(path.join(__dirname, '../frontend')));
+
+// Seed default Admin & Cashier accounts if users table is empty
+async function seedDefaultUsers() {
+  try {
+    const [[{ cnt }]] = await pool.query('SELECT COUNT(*) AS cnt FROM users');
+    if (cnt === 0) {
+      const adminHash = await bcrypt.hash('admin123', 10);
+      const cashierHash = await bcrypt.hash('cashier123', 10);
+      await pool.query(
+        `INSERT INTO users (username, password_hash, full_name, role) VALUES
+         ('admin', ?, 'Store Manager', 'admin'),
+         ('cashier', ?, 'Front Counter Cashier', 'cashier')`,
+        [adminHash, cashierHash]
+      );
+      console.log('Seeded default users: admin/admin123, cashier/cashier123');
+    }
+  } catch (err) {
+  console.error('User seeding skipped:', err.code || err.message || err);
+  }
+}
+seedDefaultUsers();
+
+// JWT Verification Middleware
+function requireAuth(req, res, next) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!token) return res.status(401).json({ error: 'Authentication required' });
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+    next();
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired token' });
+  }
+}
+
+// Role Guard Middleware
+function requireAdmin(req, res, next) {
+  if (req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required' });
+  }
+  next();
+}
+// ================= AUTH =================
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { username, password } = req.body;
+    const [[user]] = await pool.query('SELECT * FROM users WHERE username = ?', [username]);
+    if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+
+    const valid = await bcrypt.compare(password, user.password_hash);
+    if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
+
+    const token = jwt.sign(
+      { id: user.id, username: user.username, full_name: user.full_name, role: user.role },
+      JWT_SECRET,
+      { expiresIn: '12h' }
+    );
+
+    res.json({
+      token,
+      user: { id: user.id, username: user.username, full_name: user.full_name, role: user.role }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ================= SINGLE SALE INVOICE (FOR RECEIPT) =================
+app.get('/api/sales/:id', requireAuth, async (req, res) => {
+  try {
+    const [[sale]] = await pool.query(`
+      SELECT s.*, COALESCE(c.name, 'Walk-in Customer') AS customer_name, c.phone AS customer_phone
+      FROM sales s
+      LEFT JOIN customers c ON s.customer_id = c.id
+      WHERE s.id = ?
+    `, [req.params.id]);
+    if (!sale) return res.status(404).json({ error: 'Invoice not found' });
+
+    const [items] = await pool.query(`
+      SELECT si.*, p.name AS product_name, p.sku
+      FROM sale_items si
+      JOIN products p ON si.product_id = p.id
+      WHERE si.sale_id = ?
+    `, [sale.id]);
+
+    res.json({ ...sale, items });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 
 // Health check
 app.get('/api/health', async (req, res) => {

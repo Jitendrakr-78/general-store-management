@@ -1,4 +1,79 @@
+let authToken = localStorage.getItem('storepro_token') || '';
+let currentUser = JSON.parse(localStorage.getItem('storepro_user') || 'null');
+
+async function apiFetch(url, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+
+  const res = await fetch(`${API}${url}`, { ...options, headers });
+  const data = await res.json();
+
+  if (res.status === 401 && !url.includes('/auth/login')) {
+    logout();
+    throw new Error('Session expired. Please sign in again.');
+  }
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+function applyAuthUI() {
+  const loginScreen = document.getElementById('login-screen');
+  const userBadge = document.getElementById('user-badge');
+  const logoutBtn = document.getElementById('btn-logout');
+
+  if (!authToken || !currentUser) {
+    loginScreen.style.display = 'flex';
+    userBadge.textContent = '';
+    logoutBtn.style.display = 'none';
+    return;
+  }
+
+  loginScreen.style.display = 'none';
+  userBadge.textContent = `${currentUser.full_name} (${currentUser.role.toUpperCase()})`;
+  logoutBtn.style.display = 'inline-block';
+
+  // Hide Admin-only modules for Cashiers
+  const adminOnly = ['suppliers', 'purchases', 'reports'];
+  adminOnly.forEach((sec) => {
+    const btn = document.querySelector(`#nav button[data-section="${sec}"]`);
+    if (btn) btn.style.display = currentUser.role === 'admin' ? 'block' : 'none';
+  });
+}
+
+function logout() {
+  authToken = '';
+  currentUser = null;
+  localStorage.removeItem('storepro_token');
+  localStorage.removeItem('storepro_user');
+  applyAuthUI();
+}
+
+document.getElementById('btn-logout').addEventListener('click', logout);
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    const data = await apiFetch('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password })
+    });
+    authToken = data.token;
+    currentUser = data.user;
+    localStorage.setItem('storepro_token', authToken);
+    localStorage.setItem('storepro_user', JSON.stringify(currentUser));
+    applyAuthUI();
+    loadDashboard();
+    showToast(`Welcome, ${currentUser.full_name}`);
+  } catch (err) {
+    showToast(`Login failed: ${err.message}`);
+  }
+});
+
 const API = '/api';
+//let authToken = localStorage.getItem('storepro_token') || '';
+//let currentUser = JSON.parse(localStorage.getItem('storepro_user') || 'null');
+
 let productsCache = [];
 let customersCache = [];
 let cart = [];
@@ -13,15 +88,96 @@ function showToast(msg) {
 }
 
 async function apiFetch(url, options = {}) {
-  const res = await fetch(`${API}${url}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options
-  });
-  const data = await res.json();
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+
+  const res = await fetch(`${API}${url}`, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+
+  if (res.status === 401 && !url.includes('/auth/login')) {
+    logout();
+    throw new Error('Session expired. Please sign in again.');
+  }
   if (!res.ok) throw new Error(data.error || 'Request failed');
   return data;
 }
 
+function applyAuthUI() {
+  const loginScreen = document.getElementById('login-screen');
+  const userBadge = document.getElementById('user-badge');
+  const logoutBtn = document.getElementById('btn-logout');
+
+  if (!authToken || !currentUser) {
+    loginScreen.style.display = 'flex';
+    userBadge.textContent = '';
+    logoutBtn.style.display = 'none';
+    return;
+  }
+
+  loginScreen.style.display = 'none';
+  userBadge.textContent = `${currentUser.full_name} (${currentUser.role.toUpperCase()})`;
+  logoutBtn.style.display = 'inline-block';
+
+  const adminOnly = ['suppliers', 'purchases', 'reports'];
+  adminOnly.forEach((sec) => {
+    const btn = document.querySelector(`#nav button[data-section="${sec}"]`);
+    if (btn) btn.style.display = currentUser.role === 'admin' ? 'block' : 'none';
+  });
+}
+
+function logout() {
+  authToken = '';
+  currentUser = null;
+  localStorage.removeItem('storepro_token');
+  localStorage.removeItem('storepro_user');
+  applyAuthUI();
+}
+
+document.getElementById('btn-logout').addEventListener('click', logout);
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    const data = await apiFetch('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password })
+    });
+    authToken = data.token;
+    currentUser = data.user;
+    localStorage.setItem('storepro_token', authToken);
+    localStorage.setItem('storepro_user', JSON.stringify(currentUser));
+    applyAuthUI();
+    await loadDashboard();
+    showToast(`Welcome, ${currentUser.full_name}`);
+  } catch (err) {
+    showToast(`Login failed: ${err.message}`);
+  }
+});
+
+// Checkout fix
+document.getElementById('btn-checkout').addEventListener('click', async () => {
+  if (!cart.length) return showToast('Cart is empty');
+  try {
+    const res = await apiFetch('/sales', {
+      method: 'POST',
+      body: JSON.stringify({
+        customer_id: document.getElementById('pos-customer').value,
+        discount: Number(document.getElementById('pos-discount').value || 0),
+        payment_method: document.getElementById('pos-payment').value,
+        items: cart.map((c) => ({ product_id: c.product_id, quantity: c.quantity }))
+      })
+    });
+    cart = [];
+    document.getElementById('pos-discount').value = 0;
+    showToast(`Sale completed: ${res.invoice_no}`);
+    if (res.sale_id) await openReceiptModal(res.sale_id);
+    await loadPOS();
+  } catch (err) {
+    showToast(`Checkout error: ${err.message}`);
+  }
+});
 // Navigation
 document.querySelectorAll('#nav button').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -275,8 +431,15 @@ document.getElementById('btn-checkout').addEventListener('click', async () => {
     await loadPOS();
   } catch (err) {
     showToast(`Error: ${err.message}`);
+    showToast(`Sale completed: ${res.invoice_no}`);
+    await openReceiptModal(res.sale_id);
+    await loadPOS();
+
   }
+
+  
 });
+
 
 // Sales History
 async function loadSales() {
@@ -289,8 +452,9 @@ async function loadSales() {
       <td>${s.payment_method}</td>
       <td>${fmt(s.discount)}</td>
       <td><strong>${fmt(s.total_amount)}</strong></td>
+      <td><button class="btn primary" style="padding:4px 8px;font-size:0.8rem;" onclick="openReceiptModal(${s.id})">Receipt</button></td>
     </tr>
-  `).join('') || '<tr><td colspan="6">No sales yet</td></tr>';
+  `).join('') || '<tr><td colspan="7">No sales yet</td></tr>';
 }
 
 // Reports
@@ -310,4 +474,35 @@ async function loadReports() {
 
 // Init
 checkHealth();
-loadDashboard();
+applyAuthUI();
+if (authToken) loadDashboard();
+
+async function openReceiptModal(saleId) {
+  try {
+    const sale = await apiFetch(`/sales/${saleId}`);
+    document.getElementById('rec-invoice').textContent = sale.invoice_no;
+    document.getElementById('rec-date').textContent = new Date(sale.sale_date).toLocaleString();
+    document.getElementById('rec-customer').textContent = sale.customer_name;
+    document.getElementById('rec-payment').textContent = sale.payment_method;
+    document.getElementById('rec-subtotal').textContent = fmt(sale.subtotal);
+    document.getElementById('rec-discount').textContent = fmt(sale.discount);
+    document.getElementById('rec-total').textContent = fmt(sale.total_amount);
+
+    document.getElementById('rec-items').innerHTML = sale.items.map(it => `
+      <tr>
+        <td>${it.product_name}</td>
+        <td>${it.quantity}</td>
+        <td>${fmt(it.unit_price)}</td>
+        <td>${fmt(it.line_total)}</td>
+      </tr>
+    `).join('');
+
+    document.getElementById('receipt-modal').classList.remove('hidden');
+  } catch (err) {
+    showToast(`Receipt error: ${err.message}`);
+  }
+}
+
+function closeReceiptModal() {
+  document.getElementById('receipt-modal').classList.add('hidden');
+}
